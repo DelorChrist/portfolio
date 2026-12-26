@@ -6,32 +6,63 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { requireAdmin } from './middleware/auth.js';
+import { ADMIN_COOKIE_NAME, requireAdmin } from './middleware/auth.js';
 
-export function createApp({ db, jwtSecret, corsOrigins = [], staticDir = null }) {
+export function createApp({
+  db,
+  jwtSecret,
+  corsOrigins = [],
+  staticDir = null,
+  cspReportOnly = false,
+  maxFailedAttempts = 5,
+  lockoutMinutes = 15,
+}) {
   const app = express();
+  const isProd = process.env.NODE_ENV === 'production';
+  const allowedOrigins = corsOrigins.filter((o) => o && o !== '*');
+
+  const adminCookieOptions = {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: 'strict',
+    path: '/api/admin',
+    maxAge: 24 * 60 * 60 * 1000,
+  };
 
   app.set('trust proxy', 1);
   app.use(
     helmet({
-      contentSecurityPolicy: false,
+      contentSecurityPolicy: {
+        reportOnly: cspReportOnly,
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+          imgSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'", ...allowedOrigins],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
       crossOriginEmbedderPolicy: false,
     })
   );
   app.use(
     cors({
       origin: (origin, callback) => {
+        // Same-origin non-CORS requests (no Origin header) are allowed by browsers;
+        // cross-origin requests must strictly match allowedOrigins (never '*').
         if (!origin) return callback(null, true);
-        if (
-          corsOrigins.length === 0 ||
-          corsOrigins.includes('*') ||
-          corsOrigins.includes(origin)
-        ) {
+        if (allowedOrigins.includes(origin)) {
           return callback(null, true);
         }
         return callback(new Error('Origine CORS non autorisée'));
       },
-      credentials: false,
+      credentials: true,
     })
   );
   app.use(express.json({ limit: '100kb' }));
@@ -128,10 +159,56 @@ export function createApp({ db, jwtSecret, corsOrigins = [], staticDir = null })
       return res.status(400).json({ error: 'Email et mot de passe requis.' });
     }
 
+    const now = Date.now();
+    const attempt = db.get(
+      'SELECT failed_count, locked_until FROM login_attempts WHERE email = ?',
+      [email]
+    );
+
+    if (attempt?.locked_until && now < Number(attempt.locked_until)) {
+      const remainingMs = Number(attempt.locked_until) - now;
+      const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
+      res.set('Retry-After', String(Math.ceil(remainingMs / 1000)));
+      return res.status(429).json({
+        error: `Compte temporairement verrouillé après trop de tentatives échouées. Réessayez dans ${remainingMinutes} minute(s).`,
+      });
+    }
+
+    const currentFailures =
+      attempt && (!attempt.locked_until || now >= Number(attempt.locked_until))
+        ? attempt.locked_until
+          ? 0
+          : Number(attempt.failed_count || 0)
+        : 0;
+
     const admin = db.get('SELECT id, email, password_hash FROM admins WHERE email = ?', [email]);
     if (!admin || !bcrypt.compareSync(password, admin.password_hash)) {
+      const nextFailures = currentFailures + 1;
+      if (nextFailures >= maxFailedAttempts) {
+        const lockedUntil = now + lockoutMinutes * 60 * 1000;
+        db.run(
+          `INSERT INTO login_attempts (email, failed_count, locked_until)
+           VALUES (?, ?, ?)
+           ON CONFLICT(email) DO UPDATE SET failed_count = excluded.failed_count, locked_until = excluded.locked_until`,
+          [email, nextFailures, lockedUntil]
+        );
+        res.set('Retry-After', String(lockoutMinutes * 60));
+        return res.status(429).json({
+          error: `Trop de tentatives échouées. Compte verrouillé pendant ${lockoutMinutes} minutes.`,
+        });
+      }
+
+      db.run(
+        `INSERT INTO login_attempts (email, failed_count, locked_until)
+         VALUES (?, ?, NULL)
+         ON CONFLICT(email) DO UPDATE SET failed_count = excluded.failed_count, locked_until = NULL`,
+        [email, nextFailures]
+      );
       return res.status(401).json({ error: 'Identifiants incorrects.' });
     }
+
+    // Successful login: clear any prior failed attempts
+    db.run('DELETE FROM login_attempts WHERE email = ?', [email]);
 
     const token = jwt.sign(
       { sub: admin.id, email: admin.email, role: 'admin' },
@@ -139,13 +216,32 @@ export function createApp({ db, jwtSecret, corsOrigins = [], staticDir = null })
       { expiresIn: '24h' }
     );
 
+    res.cookie(ADMIN_COOKIE_NAME, token, adminCookieOptions);
+
     return res.json({
-      token,
       admin: { id: admin.id, email: admin.email },
     });
   });
 
+  // Admin: Logout (clears httpOnly cookie)
+  app.post('/api/admin/logout', (_req, res) => {
+    res.clearCookie(ADMIN_COOKIE_NAME, {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: 'strict',
+      path: '/api/admin',
+    });
+    return res.json({ ok: true });
+  });
+
   const adminAuth = requireAdmin(jwtSecret);
+
+  // Admin: Verify current cookie session
+  app.get('/api/admin/me', adminAuth, (req, res) => {
+    return res.json({
+      admin: { id: req.admin.sub, email: req.admin.email },
+    });
+  });
 
   // Admin: Aggregated analytics & stats
   app.get('/api/admin/stats', adminAuth, (_req, res) => {

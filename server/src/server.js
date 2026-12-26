@@ -8,9 +8,26 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 4000);
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'Christdelor56@gmail.com';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'DelorAdmin2026!';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error(
+    "JWT_SECRET manquant ou trop court (32 caractères minimum). Définissez-le dans les variables d'environnement."
+  );
+}
+
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL?.trim();
+if (!ADMIN_EMAIL || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ADMIN_EMAIL)) {
+  throw new Error(
+    "ADMIN_EMAIL manquant ou invalide. Définissez-le dans les variables d'environnement."
+  );
+}
+
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_PASSWORD || ADMIN_PASSWORD.length < 8) {
+  throw new Error(
+    "ADMIN_PASSWORD manquant ou trop court (8 caractères minimum). Définissez-le dans les variables d'environnement."
+  );
+}
 const DB_PATH = process.env.DB_PATH || path.resolve(__dirname, '../data/portfolio.db');
 const STATIC_DIR = path.resolve(__dirname, '../public');
 const CORS_ORIGINS = (

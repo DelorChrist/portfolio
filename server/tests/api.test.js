@@ -27,11 +27,19 @@ test.after(async () => {
   if (db) db.close();
 });
 
-test('GET /api/health returns ok', async () => {
+test('GET /api/health returns ok and enforces blocking Content-Security-Policy header', async () => {
   const res = await fetch(`${baseUrl}/api/health`);
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.equal(data.ok, true);
+
+  const csp = res.headers.get('content-security-policy') || '';
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /script-src 'self'/);
+  assert.doesNotMatch(csp, /script-src[^;]*unsafe-inline/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /object-src 'none'/);
+  assert.equal(res.headers.get('content-security-policy-report-only'), null);
 });
 
 test('Public endpoints reject invalid message and accept valid message + visits + project views', async () => {
@@ -85,7 +93,7 @@ test('Public endpoints reject invalid message and accept valid message + visits 
   });
 });
 
-test('Admin routes block unauthenticated requests and work with valid JWT', async () => {
+test('Admin routes block unauthenticated requests and work with httpOnly cookie', async () => {
   // Unauthenticated -> 401
   const unauth = await fetch(`${baseUrl}/api/admin/stats`);
   assert.equal(unauth.status, 401);
@@ -98,17 +106,31 @@ test('Admin routes block unauthenticated requests and work with valid JWT', asyn
   });
   assert.equal(badLogin.status, 401);
 
-  // Valid login -> 200 + token
+  // Valid login -> 200 + Set-Cookie (HttpOnly, SameSite=Strict, Path=/api/admin) and NO token in JSON
   const login = await fetch(`${baseUrl}/api/admin/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: 'admin@test.com', password: 'Secret123!' }),
   });
   assert.equal(login.status, 200);
-  const { token } = await login.json();
-  assert.ok(token);
+  const loginBody = await login.json();
+  assert.equal(loginBody.token, undefined);
+  assert.equal(loginBody.admin.email, 'admin@test.com');
 
-  const authHeaders = { Authorization: `Bearer ${token}` };
+  const setCookie = login.headers.get('set-cookie') || '';
+  assert.match(setCookie, /dc_admin_session=/);
+  assert.match(setCookie, /HttpOnly/i);
+  assert.match(setCookie, /SameSite=Strict/i);
+  assert.match(setCookie, /Path=\/api\/admin/i);
+
+  const cookiePair = setCookie.split(';')[0];
+  const authHeaders = { Cookie: cookiePair };
+
+  // Session check endpoint
+  const meRes = await fetch(`${baseUrl}/api/admin/me`, { headers: authHeaders });
+  assert.equal(meRes.status, 200);
+  const me = await meRes.json();
+  assert.equal(me.admin.email, 'admin@test.com');
 
   // Stats check
   const statsRes = await fetch(`${baseUrl}/api/admin/stats`, { headers: authHeaders });
@@ -141,4 +163,59 @@ test('Admin routes block unauthenticated requests and work with valid JWT', asyn
     headers: authHeaders,
   });
   assert.equal(delRes.status, 200);
+
+  // Logout clears the cookie
+  const logoutRes = await fetch(`${baseUrl}/api/admin/logout`, {
+    method: 'POST',
+    headers: authHeaders,
+  });
+  assert.equal(logoutRes.status, 200);
+  const clearHeader = logoutRes.headers.get('set-cookie') || '';
+  assert.match(clearHeader, /dc_admin_session=;/);
+});
+
+test('Admin login locks account after 5 consecutive failed attempts and blocks valid password during lockout', async () => {
+  const email = 'admin@test.com';
+
+  // 4 failed attempts -> 401
+  for (let i = 1; i <= 4; i++) {
+    const res = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: `wrong-${i}` }),
+    });
+    assert.equal(res.status, 401);
+  }
+
+  // 5th failed attempt -> 429 account locked
+  const fifth = await fetch(`${baseUrl}/api/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: 'wrong-5' }),
+  });
+  assert.equal(fifth.status, 429);
+  assert.ok(fifth.headers.get('retry-after'));
+
+  // Even the valid password is rejected while locked
+  const duringLock = await fetch(`${baseUrl}/api/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: 'Secret123!' }),
+  });
+  assert.equal(duringLock.status, 429);
+
+  // Simulate lockout expiration and verify login succeeds again and resets counter
+  db.run('UPDATE login_attempts SET locked_until = ? WHERE email = ?', [
+    Date.now() - 1000,
+    email,
+  ]);
+  const afterExpiry = await fetch(`${baseUrl}/api/admin/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: 'Secret123!' }),
+  });
+  assert.equal(afterExpiry.status, 200);
+
+  const attemptRow = db.get('SELECT * FROM login_attempts WHERE email = ?', [email]);
+  assert.equal(attemptRow, null);
 });

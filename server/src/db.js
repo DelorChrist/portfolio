@@ -66,6 +66,12 @@ export async function createDatabase(dbPath = './data/portfolio.db') {
       visitor_id TEXT NOT NULL DEFAULT 'anonymous',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      email TEXT PRIMARY KEY,
+      failed_count INTEGER NOT NULL DEFAULT 0,
+      locked_until INTEGER
+    );
   `);
 
   const run = (sql, params = []) => {

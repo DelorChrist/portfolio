@@ -14,7 +14,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import { api, setAdminToken } from '../../lib/api';
+import { api } from '../../lib/api';
 
 function formatDate(iso) {
   if (!iso) return '';
@@ -37,6 +37,7 @@ function shortDayLabel(isoDay) {
 
 export default function AdminDashboard({ onLogout }) {
   const [stats, setStats] = useState(null);
+  const [sessionVerified, setSessionVerified] = useState(false);
   const [messages, setMessages] = useState([]);
   const [msgFilter, setMsgFilter] = useState('all');
   const [loading, setLoading] = useState(true);
@@ -55,12 +56,12 @@ export default function AdminDashboard({ onLogout }) {
           api.getAdminMessages(filter),
         ]);
         setStats(statsData);
+        setSessionVerified(true);
         setMessages(msgsData.messages || []);
         setLastUpdated(new Date());
         if (silent) setError('');
       } catch (err) {
         if (err.status === 401) {
-          setAdminToken('');
           onLogout();
           return;
         }
@@ -110,6 +111,10 @@ export default function AdminDashboard({ onLogout }) {
       await api.toggleMessageRead(msg.id, !msg.is_read);
       await loadData(msgFilter);
     } catch (err) {
+      if (err.status === 401) {
+        onLogout();
+        return;
+      }
       setError(err.message);
     } finally {
       setBusyId(null);
@@ -124,14 +129,22 @@ export default function AdminDashboard({ onLogout }) {
       await api.deleteMessage(msg.id);
       await loadData(msgFilter);
     } catch (err) {
+      if (err.status === 401) {
+        onLogout();
+        return;
+      }
       setError(err.message);
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleLogout = () => {
-    setAdminToken('');
+  const handleLogout = async () => {
+    try {
+      await api.adminLogout();
+    } catch {
+      // Ignore network errors on logout
+    }
     onLogout();
   };
 
@@ -143,6 +156,17 @@ export default function AdminDashboard({ onLogout }) {
     1,
     ...(stats?.projects?.ranking?.map((p) => p.views) || [0])
   );
+
+  if (!sessionVerified && loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0E1111] px-4 text-[#A1A9A9]">
+        <div className="flex items-center gap-2.5 text-sm">
+          <RefreshCw className="h-4 w-4 animate-spin text-[#B4F000]" />
+          <span>Vérification de la session administrateur...</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0E1111] text-[#F8FAFC]">

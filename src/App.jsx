@@ -14,7 +14,7 @@ import SplashScreen from './components/SplashScreen';
 import AdminLogin from './components/admin/AdminLogin';
 import AdminDashboard from './components/admin/AdminDashboard';
 import { ScrollProgressBar } from './components/Motion';
-import { getAdminToken } from './lib/api';
+import { api } from './lib/api';
 import { trackPortfolioVisit } from './lib/tracker';
 
 function isAdminHash() {
@@ -23,7 +23,7 @@ function isAdminHash() {
 
 export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState(() => isAdminHash());
-  const [isAdminAuth, setIsAdminAuth] = useState(() => Boolean(getAdminToken()));
+  const [adminStatus, setAdminStatus] = useState('checking'); // 'checking' | 'authed' | 'guest'
   const [splashDone, setSplashDone] = useState(false);
 
   const handleSplashComplete = useCallback(() => setSplashDone(true), []);
@@ -37,14 +37,35 @@ export default function App() {
   useEffect(() => {
     if (!isAdminRoute) {
       trackPortfolioVisit();
+      return;
     }
+    let cancelled = false;
+    setAdminStatus('checking');
+    api
+      .getAdminMe()
+      .then(() => {
+        if (!cancelled) setAdminStatus('authed');
+      })
+      .catch(() => {
+        if (!cancelled) setAdminStatus('guest');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isAdminRoute]);
 
   if (isAdminRoute) {
-    return isAdminAuth ? (
-      <AdminDashboard onLogout={() => setIsAdminAuth(false)} />
+    if (adminStatus === 'checking') {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#0E1111] text-sm text-[#A1A9A9]">
+          Vérification de la session...
+        </div>
+      );
+    }
+    return adminStatus === 'authed' ? (
+      <AdminDashboard onLogout={() => setAdminStatus('guest')} />
     ) : (
-      <AdminLogin onSuccess={() => setIsAdminAuth(true)} />
+      <AdminLogin onSuccess={() => setAdminStatus('authed')} />
     );
   }
 

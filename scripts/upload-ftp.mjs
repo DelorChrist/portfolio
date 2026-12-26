@@ -30,8 +30,8 @@ if (!stageDir || !fs.existsSync(stageDir)) {
 const envPath = path.join(rootDir, '.env.deploy');
 const cfg = loadEnvFile(envPath);
 
-if (!cfg.FTP_HOST || !cfg.FTP_USER || !cfg.FTP_PASSWORD || cfg.FTP_PASSWORD.includes('VOTRE_MOT_DE_PASSE')) {
-  console.error('Veuillez renseigner FTP_HOST, FTP_USER et FTP_PASSWORD dans .env.deploy');
+if (!cfg.FTP_HOST || !cfg.FTP_USER || !cfg.FTP_PASSWORD || !cfg.FTP_REMOTE_DIR || cfg.FTP_PASSWORD.includes('VOTRE_MOT_DE_PASSE')) {
+  console.error('Veuillez renseigner FTP_HOST, FTP_USER, FTP_PASSWORD et FTP_REMOTE_DIR dans .env.deploy');
   process.exit(1);
 }
 
@@ -57,7 +57,7 @@ try {
     secureOptions: { rejectUnauthorized: false },
   });
 
-  const remoteDir = (cfg.FTP_REMOTE_DIR || '/Delor.christ-folio.com').replace(/\/+$/, '');
+  const remoteDir = cfg.FTP_REMOTE_DIR.replace(/\/+$/, '');
   await client.ensureDir(remoteDir);
 
   console.log(`Envoi des fichiers vers ${remoteDir}...`);

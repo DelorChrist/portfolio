@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { ArrowLeft, Lock, LogIn } from 'lucide-react';
-import { api, setAdminToken } from '../../lib/api';
+import { api } from '../../lib/api';
 
 export default function AdminLogin({ onSuccess }) {
-  const [email, setEmail] = useState('Christdelor56@gmail.com');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -15,7 +15,6 @@ export default function AdminLogin({ onSuccess }) {
 
     try {
       const data = await api.adminLogin(email.trim(), password);
-      setAdminToken(data.token);
       onSuccess(data.admin);
     } catch (err) {
       setError(
@@ -60,7 +59,7 @@ export default function AdminLogin({ onSuccess }) {
               autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="vous@exemple.com"
+              placeholder="admin@domaine.com"
               className="w-full rounded-lg border border-[#262E2E] bg-[#0E1111] px-4 py-3 text-sm text-white placeholder-[#64748B] focus:border-[#B4F000] focus:outline-none"
             />
           </div>
@@ -116,7 +115,7 @@ export default function AdminLogin({ onSuccess }) {
           </a>
           <span className="inline-flex items-center gap-1 text-[#9CA3A3]">
             <Lock className="h-3.5 w-3.5 text-[#B4F000]" />
-            <span>Accès privé JWT</span>
+            <span>Session sécurisée httpOnly</span>
           </span>
         </div>
       </div>
