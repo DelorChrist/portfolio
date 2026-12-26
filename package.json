@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "package:o2switch": "powershell -ExecutionPolicy Bypass -File ./scripts/deploy-o2switch.ps1",
+    "deploy:o2switch": "powershell -ExecutionPolicy Bypass -File ./scripts/deploy-o2switch.ps1 -Upload"
   },
   "dependencies": {
     "framer-motion": "^15.0.3",
@@ -17,6 +19,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.4",
     "@vitejs/plugin-react": "^4.4.1",
+    "basic-ftp": "^6.2.8",
     "tailwindcss": "^4.1.4",
     "vite": "^6.3.5"
   }

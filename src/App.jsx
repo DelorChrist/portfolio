@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
@@ -11,11 +11,42 @@ import Skills from './components/Skills';
 import Contact from './components/Contact';
 import Footer from './components/Footer';
 import SplashScreen from './components/SplashScreen';
+import AdminLogin from './components/admin/AdminLogin';
+import AdminDashboard from './components/admin/AdminDashboard';
 import { ScrollProgressBar } from './components/Motion';
+import { getAdminToken } from './lib/api';
+import { trackPortfolioVisit } from './lib/tracker';
+
+function isAdminHash() {
+  return window.location.hash.toLowerCase().startsWith('#/admin');
+}
 
 export default function App() {
+  const [isAdminRoute, setIsAdminRoute] = useState(() => isAdminHash());
+  const [isAdminAuth, setIsAdminAuth] = useState(() => Boolean(getAdminToken()));
   const [splashDone, setSplashDone] = useState(false);
+
   const handleSplashComplete = useCallback(() => setSplashDone(true), []);
+
+  useEffect(() => {
+    const onHashChange = () => setIsAdminRoute(isAdminHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (!isAdminRoute) {
+      trackPortfolioVisit();
+    }
+  }, [isAdminRoute]);
+
+  if (isAdminRoute) {
+    return isAdminAuth ? (
+      <AdminDashboard onLogout={() => setIsAdminAuth(false)} />
+    ) : (
+      <AdminLogin onSuccess={() => setIsAdminAuth(true)} />
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">

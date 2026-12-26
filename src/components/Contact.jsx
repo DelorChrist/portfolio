@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { portfolioContent, profileMeta } from '../data/portfolioData';
+import { api } from '../lib/api';
 import { Reveal } from './Motion';
 
 export default function Contact() {
@@ -26,6 +27,7 @@ export default function Contact() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
 
   const handleCopyEmail = async () => {
     try {
@@ -37,7 +39,7 @@ export default function Contact() {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSent(false);
@@ -47,18 +49,22 @@ export default function Contact() {
       return;
     }
 
-    const subject = encodeURIComponent(
-      lang === 'fr'
-        ? `Contact Portfolio - ${name.trim()}`
-        : `Portfolio Inquiry - ${name.trim()}`
-    );
-    const body = encodeURIComponent(
-      `${name.trim()} (${email.trim()})\n\n${message.trim()}`
-    );
-
-    const mailtoUrl = `mailto:${profileMeta.email}?subject=${subject}&body=${body}`;
-    window.open(mailtoUrl, '_blank', 'noopener,noreferrer');
-    setSent(true);
+    setSending(true);
+    try {
+      await api.sendMessage({
+        name: name.trim(),
+        email: email.trim(),
+        message: message.trim(),
+      });
+      setSent(true);
+      setName('');
+      setEmail('');
+      setMessage('');
+    } catch (err) {
+      setError(err.message || t.form.errorServer);
+    } finally {
+      setSending(false);
+    }
   };
 
   const buildWhatsappHref = () => {
@@ -253,12 +259,13 @@ export default function Contact() {
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <motion.button
                   type="submit"
+                  disabled={sending}
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.97 }}
-                  className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#B4F000] px-6 py-3 text-sm font-semibold text-[#0E1111] transition-colors duration-200 hover:bg-[#C8FF1A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:w-auto"
+                  className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#B4F000] px-6 py-3 text-sm font-semibold text-[#0E1111] transition-colors duration-200 hover:bg-[#C8FF1A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                 >
                   <Send className="h-4 w-4" />
-                  <span>{t.form.submit}</span>
+                  <span>{sending ? t.form.sending : t.form.submit}</span>
                 </motion.button>
 
                 <motion.a

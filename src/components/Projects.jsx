@@ -1,19 +1,45 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUpRight, FolderGit2, Globe, Lock } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { portfolioContent, profileMeta } from '../data/portfolioData';
+import { trackProjectEvent } from '../lib/tracker';
 import { EASE_OUT_EXPO, Reveal } from './Motion';
 
 export default function Projects() {
   const { lang } = useLanguage();
   const t = portfolioContent[lang].projects;
   const [activeFilter, setActiveFilter] = useState('all');
+  const cardRefs = useRef(new Map());
 
   const filteredItems =
     activeFilter === 'all'
       ? t.items
       : t.items.filter((item) => item.category === activeFilter);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const id = entry.target.getAttribute('data-project-id');
+          const name = entry.target.getAttribute('data-project-name');
+          if (id) {
+            trackProjectEvent(id, name || id, 'view');
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.45 }
+    );
+
+    cardRefs.current.forEach((el) => {
+      if (el) observer.observe(el);
+    });
+
+    return () => observer.disconnect();
+  }, [filteredItems]);
 
   return (
     <section id="projects" className="bg-[#0E1111] py-20 sm:py-24">
@@ -88,6 +114,12 @@ export default function Projects() {
             {filteredItems.map((project, index) => (
               <motion.article
                 key={`${activeFilter}-${project.id}`}
+                ref={(el) => {
+                  if (el) cardRefs.current.set(project.id, el);
+                  else cardRefs.current.delete(project.id);
+                }}
+                data-project-id={project.id}
+                data-project-name={project.name}
                 initial={{ opacity: 0, y: 16 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
@@ -134,6 +166,9 @@ export default function Projects() {
                           href={project.liveUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={() =>
+                            trackProjectEvent(project.id, project.name, 'click_live')
+                          }
                           className="inline-flex items-center gap-1.5 rounded-full bg-[#B4F000] px-3.5 py-1.5 text-xs font-semibold text-[#0E1111] transition-colors duration-200 hover:bg-[#C8FF1A]"
                         >
                           <Globe className="h-3.5 w-3.5" />
@@ -145,6 +180,9 @@ export default function Projects() {
                         href={project.link}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() =>
+                          trackProjectEvent(project.id, project.name, 'click_github')
+                        }
                         aria-label={`${project.name} - GitHub`}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-[#B4F000] transition-colors hover:text-[#C8FF1A]"
                       >
